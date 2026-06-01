@@ -6,20 +6,20 @@ const app = new Hono();
 const xmlBuilder = new XMLBuilder({});
 
 function esitmateQuery(q: string): {
-	platform: "Niconico" | "YouTube" | "Bilibili" | "SoundCloud";
+	platform: "niconico" | "youTube" | "bilibili" | "soundCloud";
 	id: string;
 } | null {
 	const url = URL.parse(q);
 	if (!url) {
 		if (q.match(/^(nm|sm)\d+$/)) {
 			// Nicovideo
-			return { platform: "Niconico", id: q };
+			return { platform: "niconico", id: q };
 		} else if (q.match(/^[\w-]{11}$/)) {
 			// Youtube
-			return { platform: "YouTube", id: q };
+			return { platform: "youTube", id: q };
 		} else if (q.match(/^BV[a-zA-Z0-9]{10}$/)) {
 			// Bilibili
-			return { platform: "Bilibili", id: q };
+			return { platform: "bilibili", id: q };
 		}
 		return null;
 	}
@@ -28,7 +28,7 @@ function esitmateQuery(q: string): {
 		case "www.nicovideo.jp":
 		case "nicovideo.jp":
 			return {
-				platform: "Niconico",
+				platform: "niconico",
 				id: url.pathname.split("/watch/")[1] || "",
 			};
 		case "www.youtube.com":
@@ -37,21 +37,21 @@ function esitmateQuery(q: string): {
 				const v = url.searchParams.get("v");
 				if (v)
 					return {
-						platform: "YouTube",
+						platform: "youTube",
 						id: v,
 					};
 			}
 			return null;
 		case "youtu.be":
 			return {
-				platform: "YouTube",
+				platform: "youTube",
 				id: url.pathname.slice(1),
 			};
 		case "www.bilibili.com":
 		case "bilibili.com":
 			if (url.pathname.startsWith("/video/")) {
 				return {
-					platform: "Bilibili",
+					platform: "bilibili",
 					id: url.pathname.split("/video/")[1] || "",
 				};
 			}
@@ -59,7 +59,7 @@ function esitmateQuery(q: string): {
 		case "soundcloud.com":
 			if (url.pathname.split("/").length == 3) {
 				return {
-					platform: "SoundCloud",
+					platform: "soundCloud",
 					id: url.pathname.slice(1),
 				};
 			}
@@ -74,7 +74,7 @@ async function fallbackNicovideo(sourceId: string): Promise<{
 	thumbnail: string;
 } | null> {
 	const url = new URL(
-		"https://snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search"
+		"https://snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search",
 	);
 	url.searchParams.set("q", "");
 	url.searchParams.set("targets", "title");
@@ -96,11 +96,11 @@ async function fallbackNicovideo(sourceId: string): Promise<{
 							contentId: v.literal(sourceId),
 							title: v.string(),
 							thumbnailUrl: v.string(),
-						})
+						}),
 					),
 				}),
-				data
-			)
+				data,
+			),
 		);
 	if (!result.success) return null;
 	else
@@ -136,12 +136,12 @@ async function fetchOtodbData(otodbId: number) {
 		.then((data) =>
 			v.safeParse(
 				v.object({
-					id: v.number(),
+					id: v.string(),
 					thumbnail: v.string(),
 					title: v.string(),
 				}),
-				data
-			)
+				data,
+			),
 		);
 
 	if (!resWork.success) return null;
@@ -150,16 +150,16 @@ async function fetchOtodbData(otodbId: number) {
 
 function buildUrl(q: Exclude<ReturnType<typeof esitmateQuery>, null>) {
 	switch (q.platform) {
-		case "Niconico":
+		case "niconico":
 			return new URL(`watch/${q.id}`, `https://www.nicovideo.jp`).toString();
-		case "YouTube": {
+		case "youTube": {
 			const url = new URL("https://www.youtube.com/watch");
 			url.searchParams.set("v", q.id);
 			return url.toString();
 		}
-		case "Bilibili":
+		case "bilibili":
 			return new URL(`video/${q.id}`, `https://www.bilibili.com`).toString();
-		case "SoundCloud":
+		case "soundCloud":
 			return new URL(q.id, `https://soundcloud.com`).toString();
 	}
 }
@@ -169,7 +169,7 @@ type ResolvedData = {
 	url: string;
 	title: string;
 	thumbnail: string;
-	otodb?: { id: number };
+	otodb?: { id: string };
 	identifier: string;
 };
 
@@ -177,7 +177,9 @@ type ResolveResult =
 	| { ok: true; data: ResolvedData }
 	| { ok: false; status: 400 | 404 | 500; message: string };
 
-async function resolveQuery(rawQuery: string | undefined): Promise<ResolveResult> {
+async function resolveQuery(
+	rawQuery: string | undefined,
+): Promise<ResolveResult> {
 	if (!rawQuery) return { ok: false, status: 400, message: "No query" };
 
 	const parsedQuery = esitmateQuery(rawQuery);
@@ -186,9 +188,10 @@ async function resolveQuery(rawQuery: string | undefined): Promise<ResolveResult
 	const otodbId = await searchOtoDBSource(parsedQuery);
 	if (!otodbId) {
 		switch (parsedQuery.platform) {
-			case "Niconico": {
+			case "niconico": {
 				const fallback = await fallbackNicovideo(parsedQuery.id);
-				if (!fallback) return { ok: false, status: 404, message: "Cannot fallback" };
+				if (!fallback)
+					return { ok: false, status: 404, message: "Cannot fallback" };
 
 				return {
 					ok: true,
@@ -207,7 +210,8 @@ async function resolveQuery(rawQuery: string | undefined): Promise<ResolveResult
 	}
 
 	const data = await fetchOtodbData(otodbId);
-	if (!data) return { ok: false, status: 500, message: "Cannot fetch otoDB data" };
+	if (!data)
+		return { ok: false, status: 500, message: "Cannot fetch otoDB data" };
 
 	return {
 		ok: true,
