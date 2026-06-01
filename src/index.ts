@@ -241,9 +241,10 @@ app.get("/xml", async (c) => {
 
 app.get("/json", async (c) => {
 	const result = await resolveQuery(c.req.query("q"));
-	if (!result.ok) return c.text(result.message, result.status);
+	if (!result.ok)
+		return c.json({ status: "bad", reason: result.message }, result.status);
 
-	return c.json(result.data);
+	return c.json({ status: "ok", payload: result.data });
 });
 
 export default app;
