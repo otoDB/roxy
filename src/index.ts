@@ -164,60 +164,82 @@ function buildUrl(q: Exclude<ReturnType<typeof esitmateQuery>, null>) {
 	}
 }
 
-app.get("/", (c) => c.redirect("https://github.com/otoDB/roxy"));
+type ResolvedData = {
+	query: Exclude<ReturnType<typeof esitmateQuery>, null>;
+	url: string;
+	title: string;
+	thumbnail: string;
+	otodb?: { id: number };
+	identifier: string;
+};
 
-app.get("/xml", async (c) => {
-	const rawQuery = c.req.query("q");
-	if (!rawQuery) return c.text("No query", 400);
+type ResolveResult =
+	| { ok: true; data: ResolvedData }
+	| { ok: false; status: 400 | 404 | 500; message: string };
+
+async function resolveQuery(rawQuery: string | undefined): Promise<ResolveResult> {
+	if (!rawQuery) return { ok: false, status: 400, message: "No query" };
 
 	const parsedQuery = esitmateQuery(rawQuery);
-	if (!parsedQuery) return c.text("Invalid query", 400);
+	if (!parsedQuery) return { ok: false, status: 400, message: "Invalid query" };
 
 	const otodbId = await searchOtoDBSource(parsedQuery);
 	if (!otodbId) {
 		switch (parsedQuery.platform) {
 			case "Niconico": {
 				const fallback = await fallbackNicovideo(parsedQuery.id);
-				if (!fallback) return c.text("Cannot fallback", 404);
+				if (!fallback) return { ok: false, status: 404, message: "Cannot fallback" };
 
-				return c.text(
-					xmlBuilder.build({
-						data: {
-							query: parsedQuery,
-							url: buildUrl(parsedQuery),
-							title: fallback.title,
-							thumbnail: fallback.thumbnail,
-							identifier: `niconico:${parsedQuery.id}`,
-						},
-					}),
-					200,
-					{ "Content-Type": "application/xml" }
-				);
+				return {
+					ok: true,
+					data: {
+						query: parsedQuery,
+						url: buildUrl(parsedQuery),
+						title: fallback.title,
+						thumbnail: fallback.thumbnail,
+						identifier: `niconico:${parsedQuery.id}`,
+					},
+				};
 			}
 			default:
-				return c.text("Cannot fallback", 404);
+				return { ok: false, status: 404, message: "Cannot fallback" };
 		}
 	}
 
 	const data = await fetchOtodbData(otodbId);
-	if (!data) return c.text("Cannot fetch otoDB data", 500);
+	if (!data) return { ok: false, status: 500, message: "Cannot fetch otoDB data" };
 
-	return c.text(
-		xmlBuilder.build({
-			data: {
-				query: parsedQuery,
-				url: buildUrl(parsedQuery),
-				title: data.title,
-				thumbnail: data.thumbnail,
-				otodb: {
-					id: data.id,
-				},
-				identifier: `otodb:${data.id}`,
+	return {
+		ok: true,
+		data: {
+			query: parsedQuery,
+			url: buildUrl(parsedQuery),
+			title: data.title,
+			thumbnail: data.thumbnail,
+			otodb: {
+				id: data.id,
 			},
-		}),
-		200,
-		{ "Content-Type": "application/xml" }
-	);
+			identifier: `otodb:${data.id}`,
+		},
+	};
+}
+
+app.get("/", (c) => c.redirect("https://github.com/otoDB/roxy"));
+
+app.get("/xml", async (c) => {
+	const result = await resolveQuery(c.req.query("q"));
+	if (!result.ok) return c.text(result.message, result.status);
+
+	return c.text(xmlBuilder.build({ data: result.data }), 200, {
+		"Content-Type": "application/xml",
+	});
+});
+
+app.get("/json", async (c) => {
+	const result = await resolveQuery(c.req.query("q"));
+	if (!result.ok) return c.text(result.message, result.status);
+
+	return c.json(result.data);
 });
 
 export default app;
