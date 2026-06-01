@@ -11,7 +11,7 @@ function esitmateQuery(q: string): {
 } | null {
 	const url = URL.parse(q);
 	if (!url) {
-		if (q.match(/^sm\d+$/)) {
+		if (q.match(/^(nm|sm)\d+$/)) {
 			// Nicovideo
 			return { platform: "Niconico", id: q };
 		} else if (q.match(/^[\w-]{11}$/)) {
